@@ -1,0 +1,12 @@
+python-binance
+kucoin-python
+krakenex
+pybit
+okx-api
+huobi-python
+gate-api
+bitget-python
+requests
+pandas
+python-telegram-bot
+asyncio
