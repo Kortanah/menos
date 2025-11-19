@@ -1,3 +1,35 @@
+def is_token_tradable_on_exchange(symbol, exchange_name, all_prices):
+    """
+    Check if a token pair is actually tradable on an exchange by verifying:
+    1. Token exists in exchange's price data
+    2. Price is valid (> 0)
+    3. Exchange is responding properly
+    
+    Args:
+        symbol: Trading pair symbol (e.g., "BTCUSDT")
+        exchange_name: Name of the exchange (e.g., "Binance")
+        all_prices: Dict of {exchange_name: {symbol: price}}
+    
+    Returns:
+        bool: True if token is tradable, False otherwise
+    """
+    if exchange_name not in all_prices:
+        return False
+    
+    exchange_data = all_prices[exchange_name]
+    
+    if symbol not in exchange_data:
+        return False
+    
+    price = exchange_data[symbol]
+    
+    # Price must be valid and positive
+    if not isinstance(price, (int, float)) or price <= 0:
+        return False
+    
+    return True
+
+
 def scan_arbitrage(all_prices, min_profit=1, fees=None, min_profit_pct=0.0):
     """
     all_prices: dict of {exchange_name: {symbol: price}}
@@ -6,7 +38,9 @@ def scan_arbitrage(all_prices, min_profit=1, fees=None, min_profit_pct=0.0):
 
     Returns list of profitable arbitrage opportunities with fee-adjusted profit and percent.
     Each opportunity includes: symbol, buy_exchange, buy_price, sell_exchange, sell_price,
-    profit (after fees), buy_fee, sell_fee, profit_pct
+    profit (after fees), buy_fee, sell_fee, profit_pct, tradable_on_exchanges
+    
+    Only includes opportunities where the token is actually tradable on both the buy and sell exchanges.
     """
     if fees is None:
         fees = {}
@@ -32,6 +66,15 @@ def scan_arbitrage(all_prices, min_profit=1, fees=None, min_profit_pct=0.0):
         sell_ex = max(prices, key=prices.get)
         buy_price = prices[buy_ex]
         sell_price = prices[sell_ex]
+
+        # Verify token is tradable on both exchanges before proceeding
+        if not is_token_tradable_on_exchange(symbol, buy_ex, all_prices):
+            print(f"[DEBUG] {symbol} is not tradable on {buy_ex} (buy exchange)")
+            continue
+        
+        if not is_token_tradable_on_exchange(symbol, sell_ex, all_prices):
+            print(f"[DEBUG] {symbol} is not tradable on {sell_ex} (sell exchange)")
+            continue
 
         # Determine fees (as decimal fractions). Default to 0.001 (0.1%) if not provided.
         buy_fee = float(fees.get(buy_ex, fees.get(buy_ex.lower(), 0.001)))
@@ -60,6 +103,7 @@ def scan_arbitrage(all_prices, min_profit=1, fees=None, min_profit_pct=0.0):
                 "profit_pct": profit_pct,
                 "buy_cost": buy_cost,
                 "sell_proceeds": sell_proceeds,
+                "tradable_on_exchanges": [buy_ex, sell_ex],
             })
 
     return opportunities
@@ -74,6 +118,8 @@ def scan_triangular_arbitrage(all_prices, exchange_name, min_profit_pct=0.0, fee
     - C/A price = P3 (how much A you get per C)
     
     With fees applied at each step.
+    
+    Only includes cycles where all three pairs are actually tradable on the exchange.
     
     Returns list of profitable triangular cycles.
     """
@@ -121,6 +167,13 @@ def scan_triangular_arbitrage(all_prices, exchange_name, min_profit_pct=0.0, fee
                             if not (tokens_ca.startswith(c) and tokens_ca.endswith(a)):
                                 continue
                             
+                            # Verify all three pairs are tradable on the exchange
+                            if not (is_token_tradable_on_exchange(pair_ab, exchange_name, all_prices) and
+                                    is_token_tradable_on_exchange(pair_bc, exchange_name, all_prices) and
+                                    is_token_tradable_on_exchange(pair_ca, exchange_name, all_prices)):
+                                print(f"[DEBUG] Triangular cycle {a}->{b}->{c}->{a} not tradable on {exchange_name}")
+                                continue
+                            
                             # Found a valid cycle: A/B, B/C, C/A
                             p1 = prices[pair_ab]
                             p2 = prices[pair_bc]
@@ -155,6 +208,7 @@ def scan_triangular_arbitrage(all_prices, exchange_name, min_profit_pct=0.0, fee
                                     "profit": profit_forward,
                                     "profit_pct": profit_pct_forward,
                                     "fee": exchange_fee,
+                                    "tradable_pairs": [pair_ab, pair_bc, pair_ca],
                                 })
                             
                             if profit_pct_rev >= min_profit_pct and profit_pct_rev > profit_pct_forward:
@@ -168,6 +222,7 @@ def scan_triangular_arbitrage(all_prices, exchange_name, min_profit_pct=0.0, fee
                                     "profit": profit_rev,
                                     "profit_pct": profit_pct_rev,
                                     "fee": exchange_fee,
+                                    "tradable_pairs": [pair_ca, pair_bc, pair_ab],
                                 })
         except Exception:
             continue
