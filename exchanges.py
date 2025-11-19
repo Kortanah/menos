@@ -129,6 +129,26 @@ def get_bybit_instruments():
         return {}
 
 
+@lru_cache(maxsize=1)
+def get_gateio_currency_pairs():
+    """Fetch Gate.io currency pairs and return tradable pairs"""
+    try:
+        resp = requests.get('https://api.gate.io/api/v4/spot/currency_pairs', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        for pair_info in data:
+            if pair_info.get('trade_status') == 'tradable':
+                # Convert Gate.io format (BTC_USDT) to standard format (BTCUSDT)
+                pair = pair_info['id'].replace('_', '')
+                tradable[pair] = True
+        print(f"[Gate.io Currency Pairs] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[Gate.io Currency Pairs] ❌ Error: {e}")
+        return {}
+
+
 def is_pair_tradable_on_exchange(pair, exchange_name):
     """
     Check if a pair is tradable on a specific exchange using SPOT API
@@ -163,6 +183,10 @@ def is_pair_tradable_on_exchange(pair, exchange_name):
         
         elif exchange_name == "Bybit":
             tradable = get_bybit_instruments()
+            return pair in tradable
+        
+        elif exchange_name == "Gate.io":
+            tradable = get_gateio_currency_pairs()
             return pair in tradable
         
         # For other exchanges, return True (assume tradable)
