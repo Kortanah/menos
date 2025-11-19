@@ -2,10 +2,175 @@ import os
 import requests
 import json
 import time
+from functools import lru_cache
 
 # Load config
 with open('config.json') as f:
     config = json.load(f)
+
+
+# ============================================================================
+# SPOT MARKET TRADING STATUS FILTERS
+# These functions verify pairs are actually tradable before including them
+# ============================================================================
+
+@lru_cache(maxsize=1)
+def get_binance_exchange_info():
+    """Fetch Binance exchangeInfo and return tradable pairs"""
+    try:
+        resp = requests.get('https://api.binance.com/api/v3/exchangeInfo', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        for symbol_info in data.get('symbols', []):
+            if symbol_info.get('status') == 'TRADING':
+                tradable[symbol_info['symbol']] = True
+        print(f"[Binance ExchangeInfo] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[Binance ExchangeInfo] ❌ Error: {e}")
+        return {}
+
+
+@lru_cache(maxsize=1)
+def get_kucoin_symbols():
+    """Fetch KuCoin symbols and return tradable pairs"""
+    try:
+        resp = requests.get('https://api.kucoin.com/api/v2/symbols', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        for symbol_info in data.get('data', []):
+            if symbol_info.get('enableTrading') == True:
+                # Convert KuCoin format (BTC-USDT) to standard format (BTCUSDT)
+                pair = symbol_info['name'].replace('-', '')
+                tradable[pair] = True
+        print(f"[KuCoin Symbols] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[KuCoin Symbols] ❌ Error: {e}")
+        return {}
+
+
+@lru_cache(maxsize=1)
+def get_mexc_exchange_info():
+    """Fetch MEXC exchangeInfo and return tradable pairs"""
+    try:
+        resp = requests.get('https://api.mexc.com/api/v3/exchangeInfo', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        for symbol_info in data.get('symbols', []):
+            if symbol_info.get('isSpotTradingAllowed') == True:
+                tradable[symbol_info['symbol']] = True
+        print(f"[MEXC ExchangeInfo] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[MEXC ExchangeInfo] ❌ Error: {e}")
+        return {}
+
+
+@lru_cache(maxsize=1)
+def get_bitget_symbols():
+    """Fetch Bitget symbols and return tradable pairs"""
+    try:
+        resp = requests.get('https://api.bitget.com/api/v2/spot/public/symbols', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        if data.get('code') == '00000':
+            for symbol_info in data.get('data', []):
+                if symbol_info.get('status') == 'online':
+                    tradable[symbol_info['symbol']] = True
+        print(f"[Bitget Symbols] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[Bitget Symbols] ❌ Error: {e}")
+        return {}
+
+
+@lru_cache(maxsize=1)
+def get_okx_instruments():
+    """Fetch OKX instruments and return tradable pairs"""
+    try:
+        resp = requests.get('https://www.okx.com/api/v5/public/instruments?instType=SPOT', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        if data.get('code') == '0':
+            for instrument in data.get('data', []):
+                if instrument.get('state') == 'live':
+                    # Convert OKX format (BTC-USDT) to standard format (BTCUSDT)
+                    pair = instrument['instId'].replace('-', '')
+                    tradable[pair] = True
+        print(f"[OKX Instruments] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[OKX Instruments] ❌ Error: {e}")
+        return {}
+
+
+@lru_cache(maxsize=1)
+def get_bybit_instruments():
+    """Fetch Bybit instruments and return tradable pairs"""
+    try:
+        resp = requests.get('https://api.bybit.com/v5/market/instruments-info?category=spot', timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        tradable = {}
+        if data.get('retCode') == 0:
+            for instrument in data.get('result', {}).get('list', []):
+                if instrument.get('status') == 'Trading':
+                    tradable[instrument['symbol']] = True
+        print(f"[Bybit Instruments] ✅ Cached {len(tradable)} tradable pairs")
+        return tradable
+    except Exception as e:
+        print(f"[Bybit Instruments] ❌ Error: {e}")
+        return {}
+
+
+def is_pair_tradable_on_exchange(pair, exchange_name):
+    """
+    Check if a pair is tradable on a specific exchange using SPOT API
+    
+    Args:
+        pair: Trading pair (e.g., "BTCUSDT")
+        exchange_name: Name of exchange (e.g., "Binance")
+    
+    Returns:
+        bool: True if pair is tradable, False otherwise
+    """
+    try:
+        if exchange_name == "Binance":
+            tradable = get_binance_exchange_info()
+            return pair in tradable
+        
+        elif exchange_name == "KuCoin":
+            tradable = get_kucoin_symbols()
+            return pair in tradable
+        
+        elif exchange_name == "MEXC":
+            tradable = get_mexc_exchange_info()
+            return pair in tradable
+        
+        elif exchange_name == "Bitget":
+            tradable = get_bitget_symbols()
+            return pair in tradable
+        
+        elif exchange_name == "OKX":
+            tradable = get_okx_instruments()
+            return pair in tradable
+        
+        elif exchange_name == "Bybit":
+            tradable = get_bybit_instruments()
+            return pair in tradable
+        
+        # For other exchanges, return True (assume tradable)
+        return True
+    
+    except Exception as e:
+        print(f"[DEBUG] Error checking tradability for {pair} on {exchange_name}: {e}")
+        return True  # Default to True if API fails
 
 
 def get_binance_prices(min_volume_usd=10000):

@@ -3,7 +3,7 @@ def is_token_tradable_on_exchange(symbol, exchange_name, all_prices):
     Check if a token pair is actually tradable on an exchange by verifying:
     1. Token exists in exchange's price data
     2. Price is valid (> 0)
-    3. Exchange is responding properly
+    3. SPOT API confirms trading is enabled
     
     Args:
         symbol: Trading pair symbol (e.g., "BTCUSDT")
@@ -13,18 +13,34 @@ def is_token_tradable_on_exchange(symbol, exchange_name, all_prices):
     Returns:
         bool: True if token is tradable, False otherwise
     """
+    from exchanges import is_pair_tradable_on_exchange
+    
+    # Check 1: Token must exist in price data
     if exchange_name not in all_prices:
+        print(f"[DEBUG] {exchange_name} not in price data")
         return False
     
     exchange_data = all_prices[exchange_name]
     
     if symbol not in exchange_data:
+        print(f"[DEBUG] {symbol} not in {exchange_name} price data")
         return False
     
     price = exchange_data[symbol]
     
-    # Price must be valid and positive
+    # Check 2: Price must be valid and positive
     if not isinstance(price, (int, float)) or price <= 0:
+        print(f"[DEBUG] {symbol} has invalid price on {exchange_name}: {price}")
+        return False
+    
+    # Check 3: Verify via SPOT API that trading is enabled
+    try:
+        if not is_pair_tradable_on_exchange(symbol, exchange_name):
+            print(f"[DEBUG] {symbol} trading not enabled on {exchange_name}")
+            return False
+    except Exception as e:
+        print(f"[DEBUG] Error verifying {symbol} on {exchange_name}: {e}")
+        # Don't fail if API verification has issues - be conservative
         return False
     
     return True
